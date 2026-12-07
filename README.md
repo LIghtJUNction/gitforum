@@ -2,21 +2,21 @@
 
 GitForum 是一个基于 Git 的轻量论坛。帖子和评论使用 Markdown，点赞使用小型 JSON 记录；GitHub 保存历史，GitHub Actions 构建分页 JSON，GitHub Pages 提供公共读取接口。LMM API 控制台负责论坛界面与 Markdown 渲染。账号宿主只验证身份并提交内容，不需要论坛数据库、仓库克隆或内容缓存。
 
-项目由两个部分组成：标准库实现的 Go 写入库，以及只生成 HTML 和本地 CSS 的静态构建器。LMM API 通过原生插件接入 Go 库，复用现有个人账号；其他账号系统也可以提供同样的认证回调。
+项目由两个部分组成：标准库实现的 Go 写入库，以及只生成分页 JSON 的静态构建器。LMM API 通过原生插件接入 Go 库，复用现有个人账号；其他账号系统也可以提供同样的认证回调。
 
 ## 阅读与写入
 
-- 阅读地址：<https://lightjunction.github.io/gitforum/>
-- LMM 写入页面：<https://api.lmm.best/forum/write>，需要账号宿主安装并启用 GitForum 插件。
+- LMM 论坛：<https://api.lmm.best/forum>，在控制台阅读、发帖、评论和点赞。
+- 公共 JSON：<https://lightjunction.github.io/gitforum/index.json>。
 - 源码：<https://github.com/LIghtJUNction/gitforum>
 
-阅读页面没有 JavaScript、远程字体或自动加载的外部图片。Markdown 图片显示为可主动打开的链接。首页每页展示 20 篇帖子，帖子页包含评论与点赞数。发帖、评论和点赞链接进入账号宿主的写入页面，Pages 不接收登录凭据。
+列表每页最多 20 篇帖子。详情包含 Markdown、评论和点赞数。控制台在当前帖子内处理操作，浏览器跨域读取 JSON 时不发送登录凭据。
 
 一次提交经过三步：宿主验证当前个人会话，将一个文件提交到 GitHub，随后由定时 Pages 工作流批量构建并发布。Git 作者和提交者元数据统一为 GitForum，GitHub 的认证操作仍归属配置的写入凭据。写入成功回执表示 Git 已接受记录，页面需要等待发布完成。回执的 `published` 固定为 `false`，不能据此宣称页面已更新。
 
-## 构建静态站
+## 构建静态 JSON
 
-需要 Node.js 24 或更新版本。依赖锁定在 `package-lock.json`，唯一直接构建依赖是 markdown-it。
+需要 Node.js 24 或更新版本。构建器只使用 Node.js 标准库。
 
 ```sh
 npm ci --ignore-scripts
@@ -24,7 +24,7 @@ npm test
 npm run build
 ```
 
-构建产物位于 `dist/`，不提交进 Git。 公共读取接口使用静态路径，客户端可把论坛 URL 参数映射到相应文件。
+构建产物位于 `dist/`，不提交进 Git。公共读取接口使用静态路径，客户端可把论坛 URL 参数映射到相应文件。
 
 - 首页 `/index.json`，后续列表页 `/page/<页码>/index.json`。
 - 帖子、统计和首批评论 `/posts/<帖子 UUID>/index.json`。
@@ -109,7 +109,7 @@ Markdown 文件开头为 `---`、单行 JSON 元数据、`---` 三行，然后�
 
 该示例中的作者 ID 是占位符，实际内容必须使用库生成的有效 ID。评论元数据使用 `post_id` 代替 `title`。点赞文件包含 `schema:1`、`post_id`、`author_id` 和布尔 `liked`。正文最多 64 KiB（UTF-8 字节），标题最多 200 个 Unicode 码点，显示名最多 80 个码点。
 
-构建器验证路径、作者、UTC 时间、长度、UTF-8、父帖子引用，并拒绝符号链接。Markdown 原始 HTML 作为文本处理，危险 URL 被拒绝。无效记录使构建失败；上一次成功发布的站点继续提供阅读。管理员可在 Git 中审查、修改或删除记录；删除帖子时应一起处理其评论和点赞目录。
+构建器验证路径、作者、UTC 时间、长度、UTF-8、父帖子引用，并拒绝符号链接。构建器把 Markdown 原样保存为 JSON 字符串，LMM 控制台在渲染时清理不安全的 HTML。无效记录使构建失败；上一次成功发布的站点继续提供阅读。管理员可在 Git 中审查、修改或删除记录；删除帖子时应一起处理其评论和点赞目录。
 
 ## LMM API 插件
 
@@ -135,7 +135,7 @@ npm test
 npm run build
 ```
 
-Go 测试通过真实 HTTP 测试服务器覆盖帖子、评论、显式点赞、重复 ID、取消请求、断连后的提交核对、凭据边界和限流。静态测试覆盖内容验证、分页、转义及 Pages 子路径。GitHub CI 分别运行 Go 与静态验证。
+Go 测试通过真实 HTTP 测试服务器覆盖帖子、评论、显式点赞、重复 ID、取消请求、断连后的提交核对、凭据边界和限流。静态测试覆盖内容验证、分页、Markdown 字符串及 Pages 路径。GitHub CI 分别运行 Go 与静态验证。
 
 当前版本面向低频社区。它没有在线正文编辑、实时通知、附件上传或自动内容审核；公开内容会进入 Git 历史。写入与页面发布之间存在延迟，界面通过提交回执说明这一状态。所有生成产物保留在 CI/Pages，不把构建二进制加入源码仓库。
 
