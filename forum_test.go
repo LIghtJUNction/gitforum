@@ -68,12 +68,20 @@ func (f *contentsServer) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	const prefix = "/repos/example/forum/contents/"
 	observation := observedRequest{Method: r.Method, Path: strings.TrimPrefix(r.URL.Path, prefix),
 		Ref: r.URL.Query().Get("ref"), Authorization: r.Header.Get("Authorization")}
-	var payload struct{ Message, Branch, SHA, Content string }
+	var payload struct {
+		Message, Branch, SHA, Content string
+		Author, Committer             struct{ Name, Email string }
+	}
 	if r.Method == http.MethodPut {
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 			f.t.Errorf("invalid Contents request JSON: %v", err)
 			w.WriteHeader(400)
 			return
+		}
+		for _, identity := range []struct{ Name, Email string }{payload.Author, payload.Committer} {
+			if identity.Name != "GitForum" || identity.Email != "gitforum@users.invalid" {
+				f.t.Errorf("unexpected Git commit identity: %#v", identity)
+			}
 		}
 		var err error
 		observation.Content, err = base64.StdEncoding.DecodeString(payload.Content)

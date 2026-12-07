@@ -334,8 +334,12 @@ func (r *Repository) put(ctx context.Context, path, sha, author string, content 
 	if err := r.reserveWrite(author); err != nil {
 		return Receipt{}, err
 	}
-	payload := map[string]any{"message": "forum: update " + path, "branch": r.branch,
-		"content": base64.StdEncoding.EncodeToString(content)}
+	identity := map[string]string{"name": "GitForum", "email": "gitforum@users.invalid"}
+	payload := map[string]any{
+		"message": "forum: update " + path, "branch": r.branch,
+		"content": base64.StdEncoding.EncodeToString(content),
+		"author":  identity, "committer": identity,
+	}
 	if sha != "" {
 		payload["sha"] = sha
 	}

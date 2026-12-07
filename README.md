@@ -12,7 +12,7 @@ GitForum 是一个基于 Git 的轻量论坛。帖子和评论使用 Markdown，
 
 阅读页面没有 JavaScript、远程字体或自动加载的外部图片。Markdown 图片显示为可主动打开的链接。首页每页展示 20 篇帖子，帖子页包含评论与点赞数。发帖、评论和点赞链接进入账号宿主的写入页面，Pages 不接收登录凭据。
 
-一次提交经过三步：宿主验证当前个人会话，将一个文件提交到 GitHub，随后由 Pages 工作流构建并发布。写入成功回执表示 Git 已接受记录，页面需要等待发布完成。回执的 `published` 固定为 `false`，不能据此宣称页面已更新。
+一次提交经过三步：宿主验证当前个人会话，将一个文件提交到 GitHub，随后由定时 Pages 工作流批量构建并发布。Git 作者和提交者元数据统一为 GitForum，GitHub 的认证操作仍归属配置的写入凭据。写入成功回执表示 Git 已接受记录，页面需要等待发布完成。回执的 `published` 固定为 `false`，不能据此宣称页面已更新。
 
 ## 构建静态站
 
@@ -37,7 +37,7 @@ npm run build
 }
 ```
 
-两个地址都使用 HTTPS。`base_url` 保留 GitHub Pages 的项目子路径。`write_url` 指向实际启用插件的账号宿主。GitHub 仓库的 **Settings → Pages → Source** 设为 **GitHub Actions**，再运行 `Publish forum` 工作流。对 `main` 的内容、配置或构建源码修改会触发发布；拉取请求只运行检查。
+两个地址都使用 HTTPS。`base_url` 保留 GitHub Pages 的项目子路径。`write_url` 指向实际启用插件的账号宿主。GitHub 仓库的 **Settings → Pages → Source** 设为 **GitHub Actions**，再运行 `Publish forum` 工作流。内容提交进入主分支后，Pages 每 15 分钟检查一次，只有存在新提交才构建。同一时段的帖子、评论和点赞由同一次构建发布。构建源码、配置修改和手动运行仍可立即发布。拉取请求只运行检查。
 
 ## 在 Go 宿主中接入
 

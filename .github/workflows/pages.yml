@@ -4,7 +4,6 @@ on:
   push:
     branches: [main]
     paths:
-      - 'content/**'
       - 'scripts/build.mjs'
       - 'assets/**'
       - 'tests/**'
@@ -22,6 +21,8 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/pages.yml'
+  schedule:
+    - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -36,6 +37,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      publish: ${{ steps.pending.outputs.publish }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -44,16 +47,47 @@ jobs:
         with:
           node-version: '26'
           cache: npm
+      - name: Check whether a scheduled publication has pending changes
+        id: pending
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          node --input-type=module <<'JS'
+          import { appendFileSync, readFileSync } from 'node:fs'
+          import { execFileSync } from 'node:child_process'
+
+          let publish = true
+          if (process.env.EVENT_NAME === 'schedule') {
+            const { base_url } = JSON.parse(readFileSync('forum.config.json', 'utf8'))
+            const url = new URL('build.json', base_url)
+            url.searchParams.set('run', process.env.GITHUB_RUN_ID)
+            const response = await fetch(url, {
+              redirect: 'error',
+              signal: AbortSignal.timeout(15000),
+            })
+            if (response.ok) {
+              const { revision } = await response.json()
+              const current = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+              publish = revision !== current
+            } else if (response.status !== 404) {
+              throw new Error(`Pages build receipt returned HTTP ${response.status}`)
+            }
+          }
+          appendFileSync(process.env.GITHUB_OUTPUT, `publish=${publish}\n`)
+          JS
       - run: npm ci --ignore-scripts --no-audit --no-fund
+        if: steps.pending.outputs.publish == 'true'
       - run: npm test
+        if: steps.pending.outputs.publish == 'true'
       - run: npm run build
+        if: steps.pending.outputs.publish == 'true'
       - uses: actions/upload-pages-artifact@v5.0.0
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && steps.pending.outputs.publish == 'true'
         with:
           path: dist
 
   deploy:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.build.outputs.publish == 'true'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
