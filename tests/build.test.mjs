@@ -97,7 +97,7 @@ test('escapes metadata and Markdown HTML and refuses dangerous links and images'
   assert.match(html, /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;/);
   assert.match(html, /href="https:\/\/images.example\/image.png" rel="nofollow ugc noopener noreferrer"/);
   assert.match(html, /href="https:\/\/docs.example\/guide" rel="nofollow ugc noopener noreferrer"/);
-  assert.match(html, /default-src 'none'; style-src 'self'/);
+  assert.match(html, /default-src 'none'; style-src https:\/\/community\.example; script-src https:\/\/community\.example/);
 });
 
 test('paginates 41 posts without repeating or skipping a post', async t => {

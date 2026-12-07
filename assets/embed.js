@@ -44,7 +44,7 @@
   window.addEventListener('message', event => {
     const message = event.data;
     if (event.source !== window.parent || event.origin !== parentOrigin ||
-        message?.type !== 'gitforum:like' || message.capability !== capability ||
+        message?.type !== 'gitforum:like' ||
         message.post !== post) return;
     if (message.status === 'pending') {
       like.setAttribute('aria-disabled', 'true');
