@@ -86,7 +86,7 @@ test('publishes bounded public JSON with Markdown, names and counts', async t =>
   assert.equal(posts[0].likes, 1);
   assert.equal(posts[0].body, undefined);
   const detail = await json(`posts/${id(1)}/index.json`);
-  assert.equal(detail.body, '正文中的 **Markdown**。');
+  assert.equal(detail.body, '正文中的 **Markdown**。\n');
   assert.equal(detail.comments.length, 20);
   assert.equal(detail.comment_pages, 2);
   const rest = await json(`posts/${id(1)}/comments/2.json`);
