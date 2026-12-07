@@ -180,7 +180,7 @@ function page(config, title, content, route, description = config.description) {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${escape(new URL(config.base_url).origin)}; script-src ${escape(new URL(config.base_url).origin)}; base-uri 'none'; form-action 'none'">
   <meta name="description" content="${escape(description)}">
   <title>${escape(title === config.title ? title : `${title} · ${config.title}`)}</title>
   <link rel="canonical" href="${escape(siteURL(config, route))}">

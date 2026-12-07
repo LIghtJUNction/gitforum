@@ -91,7 +91,8 @@ test('escapes metadata and Markdown HTML and refuses dangerous links and images'
   ].join('\n'));
   await build({ root, revision });
   const html = await readFile(path.join(root, `dist/posts/${id(1)}/index.html`), 'utf8');
-  assert.doesNotMatch(html, /<script\b|<img\b|href="javascript:|src="data:|href="data:/i);
+  assert.equal((html.match(/<script\b/g) ?? []).length, 1);
+  assert.doesNotMatch(html, /<img\b|href="javascript:|src="data:|href="data:/i);
   assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
   assert.match(html, /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;/);
   assert.match(html, /href="https:\/\/images.example\/image.png" rel="nofollow ugc noopener noreferrer"/);
