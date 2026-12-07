@@ -1,0 +1,6 @@
+{
+  "title": "GitForum",
+  "description": "基于 Git 的轻量社区",
+  "base_url": "https://lightjunction.github.io/gitforum/",
+  "write_url": "https://api.lmm.best/forum/write"
+}
