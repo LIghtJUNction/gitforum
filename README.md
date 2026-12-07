@@ -1,6 +1,6 @@
 # GitForum
 
-GitForum 是一个基于 Git 的轻量论坛。帖子和评论使用 Markdown，点赞使用小型 JSON 记录；GitHub 保存历史，GitHub Actions 构建页面，GitHub Pages 提供公开阅读。账号宿主只验证身份并提交内容，不需要论坛数据库、仓库克隆或内容缓存。
+GitForum 是一个基于 Git 的轻量论坛。帖子和评论使用 Markdown，点赞使用小型 JSON 记录；GitHub 保存历史，GitHub Actions 构建分页 JSON，GitHub Pages 提供公共读取接口。LMM API 控制台负责论坛界面与 Markdown 渲染。账号宿主只验证身份并提交内容，不需要论坛数据库、仓库克隆或内容缓存。
 
 项目由两个部分组成：标准库实现的 Go 写入库，以及只生成 HTML 和本地 CSS 的静态构建器。LMM API 通过原生插件接入 Go 库，复用现有个人账号；其他账号系统也可以提供同样的认证回调。
 
@@ -24,7 +24,13 @@ npm test
 npm run build
 ```
 
-构建产物位于 `dist/`，不提交进 Git。`dist/build.json` 记录构建使用的完整提交 SHA；不含 Git 信息的源码导出显示 `development`。
+构建产物位于 `dist/`，不提交进 Git。 公共读取接口使用静态路径，客户端可把论坛 URL 参数映射到相应文件。
+
+- 首页 `/index.json`，后续列表页 `/page/<页码>/index.json`。
+- 帖子、统计和首批评论 `/posts/<帖子 UUID>/index.json`。
+- 后续评论页 `/posts/<帖子 UUID>/comments/<页码>.json`。
+
+列表和评论分页均为每页最多 20 条。内容以 Markdown 文本返回，交给客户端安全渲染。`dist/build.json` 记录构建使用的完整提交 SHA；不含 Git 信息的源码导出显示 `development`。
 
 编辑 `forum.config.json`：
 

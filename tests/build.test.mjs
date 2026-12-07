@@ -45,34 +45,6 @@ async function like(root, postNumber, authorID = author.id, liked = true) {
   return put(root, `content/likes/${id(postNumber)}/${authorID}.json`, JSON.stringify(record));
 }
 
-test('renders posts, comments and likes with the configured project prefix', async t => {
-  const root = await fixture(t);
-  const source = await post(root, 1);
-  const original = await readFile(source);
-  await comment(root, 1, 2);
-  await like(root, 1);
-  await like(root, 1, 'c'.repeat(64), false);
-  const result = await build({ root, revision });
-  assert.deepEqual(result, { schema: 1, revision, mode: 'revision', posts: 1, comments: 1, likes: 1, pages: 3 });
-  assert.deepEqual(await readFile(source), original);
-  const index = await readFile(path.join(root, 'dist/index.html'), 'utf8');
-  assert.match(index, new RegExp(`href="https://community.example/project/posts/${id(1)}/"`));
-  assert.match(index, /target="_top" data-forum-action="post" href="https:\/\/accounts.example\/forum\/write"/);
-  assert.match(index, /1 条评论/);
-  assert.match(index, /1 人赞过/);
-  assert.match(index, /href="https:\/\/community.example\/project\/assets\/style.css"/);
-  const thread = await readFile(path.join(root, `dist/posts/${id(1)}/index.html`), 'utf8');
-  assert.match(thread, /<strong>Markdown<\/strong>/);
-  assert.match(thread, /这是一条评论/);
-  assert.match(thread, new RegExp(`post=${id(1)}&amp;action=comment`));
-  assert.match(thread, new RegExp(`post=${id(1)}&amp;action=like`));
-  assert.equal((thread.match(/target="_top"/g) ?? []).length, 3);
-  assert.equal((thread.match(/<script\b/g) ?? []).length, 1);
-  assert.match(thread, /<script defer src="https:\/\/community.example\/project\/assets\/embed.js"><\/script>/);
-  assert.doesNotMatch(thread, /<iframe\b|<img\b/);
-  assert.deepEqual(JSON.parse(await readFile(path.join(root, 'dist/build.json'))), result);
-});
-
 test('publishes bounded public JSON with Markdown, names and counts', async t => {
   const root = await fixture(t);
   await post(root, 1);
@@ -94,31 +66,17 @@ test('publishes bounded public JSON with Markdown, names and counts', async t =>
   assert.equal(JSON.stringify(detail).includes(author.id), false);
 });
 
-test('escapes metadata and Markdown HTML and refuses dangerous links and images', async t => {
+test('publishes Markdown as data and preserves source content', async t => {
   const root = await fixture(t);
-  const title = '<img src=x onerror="alert(1)">';
-  await post(root, 1, { title, author: { ...author, name: '<script>alert(1)</script>' } }, [
-    '<script>alert(1)</script>',
-    '',
-    '[危险](javascript:alert(1))',
-    '[实体](jav&#x61;script:alert(1))',
-    '![内联](data:image/svg+xml;base64,PHN2Zz4=)',
-    '![图片](https://images.example/image.png)',
-    '[链接](https://docs.example/guide)',
-    '',
-    '```html',
-    '<img src=x onerror=alert(1)>',
-    '```',
-  ].join('\n'));
-  await build({ root, revision });
-  const html = await readFile(path.join(root, `dist/posts/${id(1)}/index.html`), 'utf8');
-  assert.equal((html.match(/<script\b/g) ?? []).length, 1);
-  assert.doesNotMatch(html, /<img\b|href="javascript:|src="data:|href="data:/i);
-  assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
-  assert.match(html, /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;/);
-  assert.match(html, /href="https:\/\/images.example\/image.png" rel="nofollow ugc noopener noreferrer"/);
-  assert.match(html, /href="https:\/\/docs.example\/guide" rel="nofollow ugc noopener noreferrer"/);
-  assert.match(html, /default-src 'none'; style-src https:\/\/community\.example; script-src https:\/\/community\.example/);
+  const source = await post(root, 1, { title: '<b>Title</b>' }, '<script>alert(1)</script>');
+  const original = await readFile(source);
+  const result = await build({ root, revision });
+  assert.deepEqual(result, { schema: 1, revision, mode: 'revision', posts: 1, comments: 0, likes: 0, pages: 2 });
+  assert.deepEqual(await readFile(source), original);
+  const detail = JSON.parse(await readFile(path.join(root, 'dist/posts', id(1), 'index.json')));
+  assert.equal(detail.title, '<b>Title</b>');
+  assert.equal(detail.body, '<script>alert(1)</script>\n');
+  await assert.rejects(readFile(path.join(root, 'dist/index.html')), { code: 'ENOENT' });
 });
 
 test('paginates 41 posts without repeating or skipping a post', async t => {
@@ -127,15 +85,13 @@ test('paginates 41 posts without repeating or skipping a post', async t => {
     await post(root, number, { created_at: `2026-12-08T00:00:${String(number).padStart(2, '0')}Z` });
   }
   await build({ root, revision });
-  const pages = await Promise.all(['index.html', 'page/2/index.html', 'page/3/index.html'].map(name => readFile(path.join(root, 'dist', name), 'utf8')));
-  assert.deepEqual(pages.map(html => (html.match(/class="post-row"/g) ?? []).length), [20, 20, 1]);
-  const found = pages.flatMap(html => [...html.matchAll(/href="https:\/\/community.example\/project\/posts\/([a-f0-9-]+)\/"/g)].map(match => match[1]));
+  const pages = await Promise.all(['index.json', 'page/2/index.json', 'page/3/index.json'].map(async name => JSON.parse(await readFile(path.join(root, 'dist', name), 'utf8'))));
+  assert.deepEqual(pages.map(page => page.posts.length), [20, 20, 1]);
+  const found = pages.flatMap(page => page.posts.map(post => post.id));
   assert.equal(new Set(found).size, 41);
   assert.equal(found[0], id(41));
   assert.equal(found.at(-1), id(1));
-  assert.match(pages[0], /href="https:\/\/community.example\/project\/page\/2\/" rel="next"/);
-  assert.match(pages[1], /href="https:\/\/community.example\/project\/" rel="prev"/);
-  assert.doesNotMatch(pages[2], /rel="next"/);
+  assert.deepEqual(pages.map(({ page, pages }) => [page, pages]), [[1, 3], [2, 3], [3, 3]]);
 });
 
 test('builds an honest empty state and labels exports without a revision as development', async t => {
@@ -147,8 +103,7 @@ test('builds an honest empty state and labels exports without a revision as deve
   assert.equal(result.revision, null);
   assert.equal(result.mode, 'development');
   assert.equal(result.posts, 0);
-  assert.match(await readFile(path.join(root, 'dist/index.html'), 'utf8'), /还没有讨论/);
-  assert.match(await readFile(path.join(root, 'dist/404.html'), 'utf8'), /没有找到这个页面/);
+  assert.deepEqual(JSON.parse(await readFile(path.join(root, 'dist/index.json'), 'utf8')), { schema: 1, page: 1, pages: 1, posts: [] });
 });
 
 test('rejects invalid metadata, IDs and UTC dates before replacing existing output', async t => {
