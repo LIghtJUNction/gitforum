@@ -190,7 +190,7 @@ function page(config, title, content, route, description = config.description) {
   <a class="skip-link" href="#main">跳到正文</a>
   <header class="site-header">
     <a class="site-name" href="${escape(config.base_url)}">${escape(config.title)}</a>
-    <nav aria-label="主导航"><a class="button" href="${escape(writerURL(config))}">发帖</a></nav>
+    <nav aria-label="主导航"><a class="button" target="_top" href="${escape(writerURL(config))}">发帖</a></nav>
   </header>
   <main id="main">${content}</main>
   <footer class="site-footer"><a href="${escape(config.base_url)}">${escape(config.title)}</a><span>公开讨论</span></footer>
@@ -205,7 +205,7 @@ function indexHTML(config, posts, pageNumber, totalPages) {
   <h2><a href="${escape(siteURL(config, `posts/${post.id}/`))}">${escape(post.title)}</a></h2>
   <div class="post-meta"><span>${escape(post.author.name)}</span>${timeHTML(post.created_at)}<span>${post.comments.length} 条评论</span><span>${post.likes} 人赞过</span></div>
 </li>`).join('\n');
-  const list = posts.length ? `<ul class="post-list">${rows}</ul>` : `<section class="empty-state"><h2>还没有讨论</h2><p>发出第一篇帖子，开始交流。</p><a href="${escape(writerURL(config))}">发帖</a></section>`;
+  const list = posts.length ? `<ul class="post-list">${rows}</ul>` : `<section class="empty-state"><h2>还没有讨论</h2><p>发出第一篇帖子，开始交流。</p><a target="_top" href="${escape(writerURL(config))}">发帖</a></section>`;
   const pageLink = number => siteURL(config, number === 1 ? '' : `page/${number}/`);
   const navigation = totalPages > 1 ? `<nav class="pagination" aria-label="讨论分页">${pageNumber > 1 ? `<a href="${escape(pageLink(pageNumber - 1))}" rel="prev">上一页</a>` : '<span></span>'}<span>第 ${pageNumber} / ${totalPages} 页</span>${pageNumber < totalPages ? `<a href="${escape(pageLink(pageNumber + 1))}" rel="next">下一页</a>` : '<span></span>'}</nav>` : '';
   return page(config, pageNumber === 1 ? config.title : `讨论 · 第 ${pageNumber} 页`, heading + list + navigation, pageNumber === 1 ? '' : `page/${pageNumber}/`);
@@ -220,7 +220,7 @@ function postHTML(config, post, markdown) {
 <article class="discussion">
   <header class="discussion-header"><h1>${escape(post.title)}</h1><div class="post-meta"><span>${escape(post.author.name)}</span>${timeHTML(post.created_at)}</div></header>
   <div class="prose">${markdown.render(post.body)}</div>
-  <footer class="discussion-actions"><a class="button secondary" href="${escape(writerURL(config, post.id, 'like'))}">赞 · ${post.likes}</a><a href="${escape(writerURL(config, post.id, 'comment'))}">发表评论</a></footer>
+  <footer class="discussion-actions"><a class="button secondary" target="_top" href="${escape(writerURL(config, post.id, 'like'))}">赞 · ${post.likes}</a><a target="_top" href="${escape(writerURL(config, post.id, 'comment'))}">发表评论</a></footer>
 </article>
 <section class="comments" aria-labelledby="comments-heading"><div class="section-heading"><h2 id="comments-heading">评论 <span>${post.comments.length}</span></h2></div>${comments || '<p class="empty-comments">还没有评论。</p>'}</section>`;
   return page(config, post.title, content, `posts/${post.id}/`, post.title);
