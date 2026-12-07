@@ -227,6 +227,24 @@ function postHTML(config, post, markdown) {
   return page(config, post.title, content, `posts/${post.id}/`, post.title);
 }
 
+function summary(post) {
+  return {
+    id: post.id, title: post.title, author: post.author.name,
+    created_at: post.created_at, likes: post.likes, comment_count: post.comments.length,
+  };
+}
+
+function publicComment(comment) {
+  return {
+    id: comment.id, body: comment.body, author: comment.author.name,
+    created_at: comment.created_at,
+  };
+}
+
+async function jsonFile(directory, filename, data) {
+  await writeFile(path.join(directory, filename), JSON.stringify(data) + '\n');
+}
+
 function revisionAt(root, requested) {
   if (requested !== undefined && requested !== '') {
     requireValid(typeof requested === 'string' && /^[0-9a-f]{40}$/.test(requested), 'GITHUB_SHA must be a full lowercase Git commit SHA');
@@ -257,12 +275,27 @@ export async function build({ root = process.cwd(), revision = process.env.GITHU
   for (let number = 1; number <= pages; number += 1) {
     const directory = number === 1 ? output : path.join(output, 'page', String(number));
     await mkdir(directory, { recursive: true });
-    await writeFile(path.join(directory, 'index.html'), indexHTML(config, posts.slice((number - 1) * PAGE_SIZE, number * PAGE_SIZE), number, pages));
+    const pagePosts = posts.slice((number - 1) * PAGE_SIZE, number * PAGE_SIZE);
+    await writeFile(path.join(directory, 'index.html'), indexHTML(config, pagePosts, number, pages));
+    await jsonFile(directory, 'index.json', { schema: 1, page: number, pages, posts: pagePosts.map(summary) });
   }
   for (const post of posts) {
     const directory = path.join(output, 'posts', post.id);
     await mkdir(directory, { recursive: true });
     await writeFile(path.join(directory, 'index.html'), postHTML(config, post, markdown));
+    const comments = post.comments.map(publicComment);
+    const commentPages = Math.max(1, Math.ceil(comments.length / PAGE_SIZE));
+    await jsonFile(directory, 'index.json', {
+      schema: 1, ...summary(post), body: post.body,
+      comment_pages: commentPages, comments: comments.slice(0, PAGE_SIZE),
+    });
+    if (commentPages > 1) await mkdir(path.join(directory, 'comments'));
+    for (let number = 2; number <= commentPages; number += 1) {
+      await jsonFile(path.join(directory, 'comments'), `${number}.json`, {
+        schema: 1, post: post.id, page: number, pages: commentPages,
+        comments: comments.slice((number - 1) * PAGE_SIZE, number * PAGE_SIZE),
+      });
+    }
   }
   await writeFile(path.join(output, '404.html'), page(config, '没有找到这个页面', `<section class="empty-state"><h1>没有找到这个页面</h1><p>检查链接，或返回讨论列表。</p><a href="${escape(config.base_url)}">返回讨论</a></section>`, '404.html'));
   const result = {

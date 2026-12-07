@@ -73,6 +73,27 @@ test('renders posts, comments and likes with the configured project prefix', asy
   assert.deepEqual(JSON.parse(await readFile(path.join(root, 'dist/build.json'))), result);
 });
 
+test('publishes bounded public JSON with Markdown, names and counts', async t => {
+  const root = await fixture(t);
+  await post(root, 1);
+  for (let index = 2; index <= 22; index += 1) await comment(root, 1, index);
+  await like(root, 1);
+  await build({ root, revision });
+  const json = async name => JSON.parse(await readFile(path.join(root, 'dist', name), 'utf8'));
+  const { posts } = await json('index.json');
+  assert.equal(posts[0].author, author.name);
+  assert.equal(posts[0].comment_count, 21);
+  assert.equal(posts[0].likes, 1);
+  assert.equal(posts[0].body, undefined);
+  const detail = await json(`posts/${id(1)}/index.json`);
+  assert.equal(detail.body, '正文中的 **Markdown**。');
+  assert.equal(detail.comments.length, 20);
+  assert.equal(detail.comment_pages, 2);
+  const rest = await json(`posts/${id(1)}/comments/2.json`);
+  assert.deepEqual(rest.comments.map(comment => comment.id), [id(22)]);
+  assert.equal(JSON.stringify(detail).includes(author.id), false);
+});
+
 test('escapes metadata and Markdown HTML and refuses dangerous links and images', async t => {
   const root = await fixture(t);
   const title = '<img src=x onerror="alert(1)">';
