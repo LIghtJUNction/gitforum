@@ -57,7 +57,7 @@ test('renders posts, comments and likes with the configured project prefix', asy
   assert.deepEqual(await readFile(source), original);
   const index = await readFile(path.join(root, 'dist/index.html'), 'utf8');
   assert.match(index, new RegExp(`href="https://community.example/project/posts/${id(1)}/"`));
-  assert.match(index, /target="_top" href="https:\/\/accounts.example\/forum\/write"/);
+  assert.match(index, /target="_top" data-forum-action="post" href="https:\/\/accounts.example\/forum\/write"/);
   assert.match(index, /1 条评论/);
   assert.match(index, /1 人赞过/);
   assert.match(index, /href="https:\/\/community.example\/project\/assets\/style.css"/);
@@ -67,7 +67,9 @@ test('renders posts, comments and likes with the configured project prefix', asy
   assert.match(thread, new RegExp(`post=${id(1)}&amp;action=comment`));
   assert.match(thread, new RegExp(`post=${id(1)}&amp;action=like`));
   assert.equal((thread.match(/target="_top"/g) ?? []).length, 3);
-  assert.doesNotMatch(thread, /<script\b|<iframe\b|<img\b/);
+  assert.equal((thread.match(/<script\b/g) ?? []).length, 1);
+  assert.match(thread, /<script defer src="https:\/\/community.example\/project\/assets\/embed.js"><\/script>/);
+  assert.doesNotMatch(thread, /<iframe\b|<img\b/);
   assert.deepEqual(JSON.parse(await readFile(path.join(root, 'dist/build.json'))), result);
 });
 
