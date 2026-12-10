@@ -1,5 +1,6 @@
 // Copyright (C) 2026 LIghtJUNction. AGPL-3.0-or-later.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -57,6 +58,7 @@ test('publishes bounded public JSON with Markdown, names and counts', async t =>
   assert.equal(posts[0].comment_count, 21);
   assert.equal(posts[0].likes, 1);
   assert.equal(posts[0].body, undefined);
+  assert.equal(posts[0].commit_sha, undefined);
   const detail = await json(`posts/${id(1)}/index.json`);
   assert.equal(detail.body, '正文中的 **Markdown**。\n');
   assert.equal(detail.comments.length, 20);
@@ -163,4 +165,34 @@ test('rejects unsafe configuration and fake commit identifiers', async t => {
   }
   await writeFile(path.join(root, 'forum.config.json'), JSON.stringify(config));
   await assert.rejects(build({ root, revision: 'made-up' }), /full lowercase Git commit SHA/);
+});
+
+test('list, detail and paginated comments link to their own creation commits across edits and likes', async t => {
+  const root = await fixture(t);
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=Forum Fixture', '-c', 'user.email=fixture@example.invalid',
+    '-c', 'commit.gpgsign=false', ...args], { cwd: root, encoding: 'utf8' }).trim();
+  const commit = message => {
+    git('add', 'content');
+    git('commit', '-qm', message);
+    return git('rev-parse', 'HEAD');
+  };
+  git('init', '-q', '-b', 'main');
+  await post(root, 1);
+  const original = commit('Create post');
+  for (let n = 2; n <= 21; n++) await comment(root, 1, n);
+  const first = commit('First page of replies');
+  await comment(root, 1, 22);
+  const last = commit('Reply on page two');
+  await post(root, 1, { title: 'Edited' });
+  await comment(root, 1, 22, {}, 'Edited comment');
+  await like(root, 1);
+  const latest = commit('Edit documents and react');
+  await build({ root, revision: latest });
+  const json = async name => JSON.parse(await readFile(path.join(root, 'dist', name), 'utf8'));
+  assert.equal((await json('index.json')).posts[0].commit_sha, original);
+  const detail = await json(`posts/${id(1)}/index.json`);
+  assert.equal(detail.commit_sha, original);
+  assert.equal(detail.comments[0].commit_sha, first);
+  const rest = await json(`posts/${id(1)}/comments/2.json`);
+  assert.equal(rest.comments[0].commit_sha, last);
 });

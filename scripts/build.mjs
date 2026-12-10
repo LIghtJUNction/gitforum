@@ -1,5 +1,6 @@
 // Copyright (C) 2026 LIghtJUNction. AGPL-3.0-or-later.
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { lstat, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -86,17 +87,36 @@ async function readDocument(filename, kind, id, postID) {
   return { ...metadata, body };
 }
 
+// One history walk for the whole feed. Later edits and separate like files
+// never replace a document's creation commit.
+function creationCommits(root) {
+  const commits = new Map();
+  if (!existsSync(path.join(root, '.git'))) return commits;
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  // The boundary commit of a shallow checkout looks like it added every file.
+  if (git('rev-parse', '--is-shallow-repository').trim() === 'true') return commits;
+  const log = git('log', '--topo-order', '--no-renames', '--diff-filter=A', '--format=%H', '--name-only',
+    'HEAD', '--', 'content/posts', 'content/comments');
+  let sha;
+  for (const line of log.split('\n')) {
+    if (/^[0-9a-f]{40}$/.test(line)) sha = line;
+    else if (sha && line.endsWith('.md') && !commits.has(line)) commits.set(line, sha);
+  }
+  return commits;
+}
+
 async function loadContent(root) {
   const content = path.join(root, 'content');
   for (const entry of await entries(content)) {
     requireValid(['posts', 'comments', 'likes'].includes(entry.name) && entry.isDirectory(), `content/${entry.name}: unexpected entry`);
   }
+  const commits = creationCommits(root);
   const posts = new Map();
   for (const entry of await entries(path.join(content, 'posts'))) {
     const id = entry.name.slice(0, -3);
     requireValid(entry.isFile() && entry.name.endsWith('.md') && UUID.test(id), `content/posts/${entry.name}: invalid post filename`);
     const post = await readDocument(path.join(content, 'posts', entry.name), 'post', id);
-    posts.set(id, { ...post, comments: [], likes: 0 });
+    posts.set(id, { ...post, commit_sha: commits.get(`content/posts/${entry.name}`), comments: [], likes: 0 });
   }
   for (const kind of ['comments', 'likes']) {
     const directory = path.join(content, kind);
@@ -109,7 +129,9 @@ async function loadContent(root) {
         if (kind === 'comments') {
           const id = entry.name.slice(0, -3);
           requireValid(entry.name.endsWith('.md') && UUID.test(id), `${filename}: invalid comment filename`);
-          post.comments.push(await readDocument(filename, 'comment', id, group.name));
+          const comment = await readDocument(filename, 'comment', id, group.name);
+          comment.commit_sha = commits.get(`content/comments/${group.name}/${entry.name}`);
+          post.comments.push(comment);
         } else {
           const authorID = entry.name.slice(0, -5);
           requireValid(entry.name.endsWith('.json') && AUTHOR_ID.test(authorID), `${filename}: invalid like filename`);
@@ -131,14 +153,14 @@ async function loadContent(root) {
 function summary(post) {
   return {
     id: post.id, title: post.title, author: post.author.name,
-    created_at: post.created_at, likes: post.likes, comment_count: post.comments.length,
+    created_at: post.created_at, commit_sha: post.commit_sha, likes: post.likes, comment_count: post.comments.length,
   };
 }
 
 function publicComment(comment) {
   return {
     id: comment.id, body: comment.body, author: comment.author.name,
-    created_at: comment.created_at,
+    created_at: comment.created_at, commit_sha: comment.commit_sha,
   };
 }
 
