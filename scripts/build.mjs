@@ -16,9 +16,10 @@ function requireValid(condition, message) {
   if (!condition) throw new Error(message);
 }
 
-function exactKeys(value, keys, label) {
+function exactKeys(value, keys, label, optional = []) {
   requireValid(value !== null && typeof value === 'object' && !Array.isArray(value), `${label}: expected object`);
-  requireValid(Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key)), `${label}: invalid fields`);
+  requireValid(keys.every(key => Object.hasOwn(value, key)) &&
+    Object.keys(value).every(key => keys.includes(key) || optional.includes(key)), `${label}: invalid fields`);
 }
 
 function text(value, maximum, label, allowEmpty = false) {
@@ -66,6 +67,12 @@ async function entries(directory) {
   }
 }
 
+function timestamp(value, filename) {
+  const date = new Date(value);
+  requireValid(typeof value === 'string' && TIMESTAMP.test(value) && Number.isFinite(date.getTime()) &&
+    date.toISOString().slice(0, 19) === value.slice(0, 19), `${filename}: invalid UTC timestamp`);
+}
+
 async function readDocument(filename, kind, id, postID) {
   const bytes = await boundedRead(filename, MAX_BODY_BYTES + 4096);
   const source = decode.decode(bytes);
@@ -73,15 +80,27 @@ async function readDocument(filename, kind, id, postID) {
   requireValid(match, `${filename}: expected JSON metadata between --- lines`);
   const metadata = JSON.parse(match[1]);
   const keys = ['schema', 'id', 'author', 'created_at', kind === 'post' ? 'title' : 'post_id'];
-  exactKeys(metadata, keys, filename);
+  exactKeys(metadata, keys, filename, kind === 'post' ? ['status', 'duplicate_of', 'moderated_at', 'moderated_by'] : []);
   requireValid(metadata.schema === 1 && metadata.id === id && UUID.test(id), `${filename}: invalid schema or ID`);
   exactKeys(metadata.author, ['id', 'name'], `${filename} author`);
   requireValid(typeof metadata.author.id === 'string' && AUTHOR_ID.test(metadata.author.id), `${filename}: invalid author ID`);
   text(metadata.author.name, 80, `${filename} author name`);
-  const date = new Date(metadata.created_at);
-  requireValid(typeof metadata.created_at === 'string' && TIMESTAMP.test(metadata.created_at) && Number.isFinite(date.getTime()) && date.toISOString().slice(0, 19) === metadata.created_at.slice(0, 19), `${filename}: invalid UTC timestamp`);
-  if (kind === 'post') text(metadata.title, 200, `${filename} title`);
-  else requireValid(metadata.post_id === postID, `${filename}: comment points to another post`);
+  timestamp(metadata.created_at, filename);
+  if (kind === 'post') {
+    text(metadata.title, 200, `${filename} title`);
+    if (metadata.status === undefined) metadata.status = 'open';
+    requireValid(['open', 'completed', 'duplicate', 'closed', 'deleted'].includes(metadata.status), `${filename}: invalid status`);
+    if (metadata.duplicate_of !== undefined) {
+      requireValid(metadata.status === 'duplicate' && typeof metadata.duplicate_of === 'string' &&
+        UUID.test(metadata.duplicate_of) && metadata.duplicate_of !== id, `${filename}: invalid duplicate target`);
+    }
+    if (metadata.moderated_at !== undefined) timestamp(metadata.moderated_at, filename);
+    if (metadata.moderated_by !== undefined) {
+      requireValid(typeof metadata.moderated_by === 'string' && AUTHOR_ID.test(metadata.moderated_by), `${filename}: invalid moderator ID`);
+    }
+  } else {
+    requireValid(metadata.post_id === postID, `${filename}: comment points to another post`);
+  }
   const body = match[2];
   requireValid(body.trim() !== '' && Buffer.byteLength(body, 'utf8') <= MAX_BODY_BYTES && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u.test(body), `${filename}: invalid Markdown body`);
   return { ...metadata, body };
@@ -123,6 +142,8 @@ async function loadContent(root) {
     for (const group of await entries(directory)) {
       requireValid(group.isDirectory() && UUID.test(group.name) && posts.has(group.name), `content/${kind}/${group.name}: unknown post`);
       const post = posts.get(group.name);
+      // A tombstone owns its existing replies and likes but publishes neither.
+      if (post.status === 'deleted') continue;
       for (const entry of await entries(path.join(directory, group.name))) {
         const filename = path.join(directory, group.name, entry.name);
         requireValid(entry.isFile(), `${filename}: expected regular file`);
@@ -144,15 +165,22 @@ async function loadContent(root) {
       }
     }
   }
-  for (const post of posts.values()) {
+  const visible = [...posts.values()].filter(post => post.status !== 'deleted');
+  for (const post of visible) {
+    if (post.duplicate_of) {
+      const original = posts.get(post.duplicate_of);
+      requireValid(original, `content/posts/${post.id}.md: unknown duplicate target`);
+      if (original.status === 'deleted') delete post.duplicate_of;
+    }
     post.comments.sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at) || a.id.localeCompare(b.id));
   }
-  return [...posts.values()].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || a.id.localeCompare(b.id));
+  return visible.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || a.id.localeCompare(b.id));
 }
 
 function summary(post) {
   return {
     id: post.id, title: post.title, author: post.author.name,
+    status: post.status, duplicate_of: post.duplicate_of,
     created_at: post.created_at, commit_sha: post.commit_sha, likes: post.likes, comment_count: post.comments.length,
   };
 }

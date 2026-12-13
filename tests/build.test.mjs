@@ -68,6 +68,58 @@ test('publishes bounded public JSON with Markdown, names and counts', async t =>
   assert.equal(JSON.stringify(detail).includes(author.id), false);
 });
 
+test('lists open, closed, completed and duplicate posts without publishing moderation metadata', async t => {
+  const root = await fixture(t);
+  await post(root, 1);
+  await post(root, 2, { status: 'closed' });
+  await post(root, 3, { status: 'completed', moderated_at: '2026-12-08T01:00:00.123456789Z', moderated_by: 'f'.repeat(64) });
+  await post(root, 4, { status: 'duplicate', duplicate_of: id(3) });
+  await post(root, 5, { status: 'duplicate' });
+  await comment(root, 3, 6);
+  await build({ root, revision });
+  const json = async name => JSON.parse(await readFile(path.join(root, 'dist', name), 'utf8'));
+  const { posts } = await json('index.json');
+  assert.deepEqual(posts.map(p => p.status), ['open', 'closed', 'completed', 'duplicate', 'duplicate']);
+  assert.equal(posts[3].duplicate_of, id(3));
+  assert.equal(posts[4].duplicate_of, undefined);
+  for (const item of posts) {
+    const detail = await json(`posts/${item.id}/index.json`);
+    assert.equal(detail.status, item.status);
+    assert.equal(detail.duplicate_of, item.duplicate_of);
+    for (const record of [detail, item]) {
+      assert.equal(record.moderated_at, undefined);
+      assert.equal(record.moderated_by, undefined);
+    }
+  }
+  assert.equal(posts[2].comment_count, 1);
+});
+
+test('removes deleted posts, replies, reactions and duplicate links before pagination on rebuild', async t => {
+  const root = await fixture(t);
+  await post(root, 1, { status: 'duplicate', duplicate_of: id(2) });
+  for (let n = 2; n <= 21; n++) {
+    await post(root, n);
+    await comment(root, 2, n);
+  }
+  await comment(root, 2, 22);
+  await like(root, 2);
+  await build({ root, revision });
+  await post(root, 2, { status: 'deleted', title: '[deleted]' }, '[deleted]');
+  const result = await build({ root, revision });
+  assert.deepEqual(result, { schema: 1, revision, mode: 'revision', posts: 20, comments: 0, likes: 0, pages: 21 });
+  const read = name => readFile(path.join(root, 'dist', name), 'utf8');
+  const page = JSON.parse(await read('index.json'));
+  assert.equal(page.pages, 1);
+  assert.equal(page.posts.length, 20);
+  assert.equal(page.posts.some(p => p.id === id(2)), false);
+  assert.equal(page.posts[0].status, 'duplicate');
+  assert.equal(page.posts[0].duplicate_of, undefined);
+  assert.equal(JSON.parse(await read(`posts/${id(1)}/index.json`)).duplicate_of, undefined);
+  for (const name of ['page/2/index.json', `posts/${id(2)}/index.json`, `posts/${id(2)}/comments/2.json`]) {
+    await assert.rejects(read(name), { code: 'ENOENT' });
+  }
+});
+
 test('publishes Markdown as data and preserves source content', async t => {
   const root = await fixture(t);
   const source = await post(root, 1, { title: '<b>Title</b>' }, '<script>alert(1)</script>');
@@ -113,6 +165,14 @@ test('rejects invalid metadata, IDs and UTC dates before replacing existing outp
     { schema: 2 },
     { id: id(2) },
     { extra: true },
+    { status: 'unknown' },
+    { status: null },
+    { status: 'duplicate', duplicate_of: id(1) },
+    { status: 'duplicate', duplicate_of: id(2) },
+    { status: 'duplicate', duplicate_of: 'abc' },
+    { status: 'completed', duplicate_of: id(2) },
+    { moderated_at: '2026-02-30T00:00:00Z' },
+    { moderated_by: 'abc' },
     { created_at: '2026-02-30T00:00:00Z' },
     { created_at: '2026-12-08' },
     { author: { id: 'A'.repeat(64), name: '用户' } },
@@ -136,6 +196,8 @@ test('rejects orphan comments, mismatched parents and invalid like ownership', a
   await post(mismatched, 1);
   await comment(mismatched, 1, 2, { post_id: id(3) });
   await assert.rejects(build({ root: mismatched, revision }), /another post/);
+  await comment(mismatched, 1, 2, { status: 'deleted' });
+  await assert.rejects(build({ root: mismatched, revision }), /invalid fields/);
   const invalidLike = await fixture(t);
   await post(invalidLike, 1);
   const filename = await like(invalidLike, 1);

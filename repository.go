@@ -53,8 +53,9 @@ var (
 
 // Actor is supplied by the authenticated host, never decoded from an HTTP body.
 type Actor struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	CanModerate bool   `json:"-"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
 }
 
 type Config struct {
@@ -91,12 +92,16 @@ type Receipt struct {
 }
 
 type Metadata struct {
-	Schema    int    `json:"schema"`
-	ID        string `json:"id"`
-	Author    Actor  `json:"author"`
-	CreatedAt string `json:"created_at"`
-	Title     string `json:"title,omitempty"`
-	PostID    string `json:"post_id,omitempty"`
+	Status      string `json:"status,omitempty"`
+	DuplicateOf string `json:"duplicate_of,omitempty"`
+	ModeratedAt string `json:"moderated_at,omitempty"`
+	ModeratedBy string `json:"moderated_by,omitempty"`
+	Schema      int    `json:"schema"`
+	ID          string `json:"id"`
+	Author      Actor  `json:"author"`
+	CreatedAt   string `json:"created_at"`
+	Title       string `json:"title,omitempty"`
+	PostID      string `json:"post_id,omitempty"`
 }
 type record struct {
 	Metadata
@@ -393,6 +398,9 @@ func decodeRecord(raw []byte) (record, error) {
 		return record{}, ErrUnavailable
 	}
 	if _, err := time.Parse(time.RFC3339Nano, m.CreatedAt); err != nil || !strings.HasSuffix(m.CreatedAt, "Z") {
+		return record{}, ErrUnavailable
+	}
+	if !validModeration(m) {
 		return record{}, ErrUnavailable
 	}
 	if len(parts[3]) > MaxBodyBytes || !validText(parts[3], MaxBodyBytes, true) {

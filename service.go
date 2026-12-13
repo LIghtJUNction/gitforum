@@ -9,10 +9,14 @@ import (
 )
 
 type Post struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
+	Status      string `json:"status"`
+	DuplicateOf string `json:"duplicate_of,omitempty"`
+	Version     string `json:"version"`
+	ID          string `json:"id"`
+	Title       string `json:"title"`
 }
 type Context struct {
+	CanModerate   bool   `json:"can_moderate"`
 	SiteURL       string `json:"site_url"`
 	RepositoryURL string `json:"repository_url"`
 	Author        Actor  `json:"author"`
@@ -20,22 +24,38 @@ type Context struct {
 	Liked         bool   `json:"liked"`
 }
 
-func (r *Repository) post(ctx context.Context, id string) (record, error) {
+type postSnapshot struct {
+	record
+	blob blob
+}
+
+func (r *Repository) readPost(ctx context.Context, id string) (postSnapshot, error) {
 	if !uuidPattern.MatchString(id) {
-		return record{}, ErrInvalid
+		return postSnapshot{}, ErrInvalid
 	}
 	value, exists, err := r.read(ctx, "content/posts/"+id+".md")
 	if err != nil {
-		return record{}, err
+		return postSnapshot{}, err
 	}
 	if !exists {
-		return record{}, ErrNotFound
+		return postSnapshot{}, ErrNotFound
 	}
 	post, err := decodeRecord(value.Content)
 	if err != nil || post.ID != id || post.PostID != "" || !validText(post.Title, 200, false) {
-		return record{}, ErrUnavailable
+		return postSnapshot{}, ErrUnavailable
 	}
-	return post, nil
+	if post.Status == "" {
+		post.Status = "open"
+	}
+	return postSnapshot{record: post, blob: value}, nil
+}
+
+func (r *Repository) post(ctx context.Context, id string) (postSnapshot, error) {
+	post, err := r.readPost(ctx, id)
+	if err == nil && post.Status == "deleted" {
+		return postSnapshot{}, ErrNotFound
+	}
+	return post, err
 }
 
 func decodeLike(value blob, postID, authorID string) (like, error) {
@@ -52,7 +72,7 @@ func (r *Repository) Context(ctx context.Context, actor Actor, postID string) (C
 	if err != nil {
 		return Context{}, err
 	}
-	result := Context{SiteURL: r.SiteURL(), RepositoryURL: r.RepositoryURL(), Author: author}
+	result := Context{CanModerate: actor.CanModerate, SiteURL: r.SiteURL(), RepositoryURL: r.RepositoryURL(), Author: author}
 	if postID == "" {
 		return result, nil
 	}
@@ -60,7 +80,14 @@ func (r *Repository) Context(ctx context.Context, actor Actor, postID string) (C
 	if err != nil {
 		return Context{}, err
 	}
-	result.Post = &Post{ID: post.ID, Title: post.Title}
+	result.Post = &Post{ID: post.ID, Title: post.Title, Status: post.Status, Version: post.blob.SHA}
+	if post.DuplicateOf != "" {
+		if _, err := r.post(ctx, post.DuplicateOf); err == nil {
+			result.Post.DuplicateOf = post.DuplicateOf
+		} else if !errors.Is(err, ErrNotFound) {
+			return Context{}, err
+		}
+	}
 	value, exists, err := r.read(ctx, "content/likes/"+postID+"/"+author.ID+".json")
 	if err != nil {
 		return Context{}, err
@@ -77,7 +104,7 @@ func (r *Repository) Context(ctx context.Context, actor Actor, postID string) (C
 
 func sameSubmission(existing blob, desired record) bool {
 	value, err := decodeRecord(existing.Content)
-	return err == nil && value.ID == desired.ID && value.PostID == desired.PostID &&
+	return err == nil && value.Status != "deleted" && value.ID == desired.ID && value.PostID == desired.PostID &&
 		value.Author.ID == desired.Author.ID && value.Title == desired.Title && value.Body == desired.Body
 }
 

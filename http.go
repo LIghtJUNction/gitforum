@@ -51,6 +51,32 @@ func NewHandler(repository *Repository, authenticate Authenticator, writeOrigin 
 		result, err := repository.CreatePost(r.Context(), actor, input.ID, input.Title, input.Body)
 		respond(w, result, err)
 	})
+	mux.HandleFunc("PUT /posts/{post}/status", func(w http.ResponseWriter, r *http.Request) {
+		var input struct {
+			Version     string `json:"version"`
+			Status      string `json:"status"`
+			DuplicateOf string `json:"duplicate_of"`
+		}
+		if err := decodeInput(w, r, &input); err != nil || input.Status == "deleted" {
+			respond(w, nil, ErrInvalid)
+			return
+		}
+		actor, _ := r.Context().Value(actorContextKey{}).(Actor)
+		result, err := repository.moderate(r.Context(), actor, r.PathValue("post"), input.Version, input.Status, input.DuplicateOf)
+		respond(w, result, err)
+	})
+	mux.HandleFunc("DELETE /posts/{post}", func(w http.ResponseWriter, r *http.Request) {
+		var input struct {
+			Version string `json:"version"`
+		}
+		if err := decodeInput(w, r, &input); err != nil {
+			respond(w, nil, err)
+			return
+		}
+		actor, _ := r.Context().Value(actorContextKey{}).(Actor)
+		result, err := repository.moderate(r.Context(), actor, r.PathValue("post"), input.Version, "deleted", "")
+		respond(w, result, err)
+	})
 	mux.HandleFunc("POST /posts/{post}/comments", func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
 			ID   string `json:"id"`
