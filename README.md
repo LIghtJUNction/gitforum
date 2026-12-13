@@ -1,7 +1,7 @@
 # GitForum
 
 <!-- readmeter:views -->
-![README](https://github.com/LIghtJUNction/gh-readmeter/releases/download/portfolio-readmeters/repo-1487527578.gif)![README views (estimated)](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2FLIghtJUNction%2Fgh-readmeter%2Freleases%2Fassets%2F872101878&query=%24.download_count&label=README%20%E6%9F%A5%E7%9C%8B%E6%AC%A1%E6%95%B0%EF%BC%88%E4%BC%B0%E7%AE%97%EF%BC%89&style=flat-square&labelColor=24292f&color=087f70)
+![README](https://github.com/LIghtJUNction/gh-readmeter/releases/download/portfolio-readmeters/repo-1487527578.gif)![README views (estimated)](https://img.shields.io/github/downloads/LIghtJUNction/gh-readmeter/portfolio-readmeters/repo-1487527578.gif.svg?label=README+%E6%9F%A5%E7%9C%8B%E6%AC%A1%E6%95%B0%EF%BC%88%E4%BC%B0%E7%AE%97%EF%BC%89&style=flat-square&labelColor=24292f&color=087f70&displayAssetName=false)
 <!-- /readmeter:views -->
 
 GitForum 是一个基于 Git 的轻量论坛。帖子和评论使用 Markdown，点赞使用小型 JSON 记录；GitHub 保存历史，GitHub Actions 构建分页 JSON，GitHub Pages 提供公共读取接口。LMM API 控制台负责论坛界面与 Markdown 渲染。账号宿主只验证身份并提交内容，不需要论坛数据库、仓库克隆或内容缓存。
